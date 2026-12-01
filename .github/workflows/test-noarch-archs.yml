@@ -18,9 +18,14 @@ jobs:
         with:
           miniforge-version: latest
           conda-remove-defaults: true
+          auto-activate-base: true
+          activate-environment: ""
       - name: Build linux noarch variant
         run: |
-          conda install -y -c conda-forge conda-build
+          # conda-build must be in base to provide `conda build`; base also
+          # puts mamba on PATH, which build.sh uses for its bootstrap env
+          conda install -y -n base -c conda-forge conda-build
+          which mamba
           conda build recipe -m .ci_support/linux_64_.yaml -c conda-forge \
             --override-channels --output-folder "$GITHUB_WORKSPACE/channel"
           ls -R "$GITHUB_WORKSPACE/channel/noarch"
