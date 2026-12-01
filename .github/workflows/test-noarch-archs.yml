@@ -1,0 +1,72 @@
+# Fork-only test: build the linux noarch maven package once on x86_64, then
+# install and exercise it natively on other architectures. Not for conda-forge.
+name: Test noarch on other architectures
+on:
+  push:
+    branches: [claude/test-maven-noarch-aarch64]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          conda-remove-defaults: true
+      - name: Build linux noarch variant
+        run: |
+          conda install -y -c conda-forge conda-build
+          conda build recipe -m .ci_support/linux_64_.yaml -c conda-forge \
+            --override-channels --output-folder "$GITHUB_WORKSPACE/channel"
+          ls -R "$GITHUB_WORKSPACE/channel/noarch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: channel
+          path: channel
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: channel
+          path: channel
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          conda-remove-defaults: true
+      - name: Install built package
+        run: |
+          uname -m
+          conda create -y -n t --strict-channel-priority --override-channels \
+            -c "file://$GITHUB_WORKSPACE/channel" -c conda-forge \
+            "maven=3.10.2=*_1"
+          conda list -n t | grep -E '^(maven|openjdk) '
+      - name: mvn -v
+        run: |
+          conda activate t
+          java -version
+          mvn -v
+      - name: Build a sample project
+        run: |
+          conda activate t
+          cd "$RUNNER_TEMP"
+          mvn -B -q archetype:generate -DgroupId=org.example -DartifactId=demo \
+            -DarchetypeArtifactId=maven-archetype-quickstart -DarchetypeVersion=1.5 \
+            -DinteractiveMode=false
+          cd demo
+          mvn -B package
+          java -cp target/demo-1.0-SNAPSHOT.jar org.example.App
